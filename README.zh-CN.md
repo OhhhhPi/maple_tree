@@ -2,7 +2,7 @@
 
 [English](README.md) | **简体中文**
 
-Linux 内核 **maple tree** 的用户态移植。maple tree 是一种支持 RCU 的 B 树，把 `unsigned long` 索引的区间映射到指针。本移植跟随 **Linux v7.3**，由一个头文件和一个源文件组成，附带内核的完整 maple tree 测试套件，并修复了上游至今仍存在的两个缺陷：RCU 模式的树在释放节点时会破坏内存（见[上游版本](#上游版本)）。
+Linux 内核 **maple tree** 的用户态移植。maple tree 是一种支持 RCU 的 B 树，把 `unsigned long` 索引的区间映射到指针。本移植跟随 **Linux v7.3**，由一个头文件和一个源文件组成，附带内核的完整 maple tree 测试套件，并包含上游在 v7.3 之后合入的两个 maple tree 修复：RCU 模式的树释放节点时破坏内存，以及树被清空后 RCU 读线程访问空指针（见[上游版本](#上游版本)）。
 
 - **区间映射**：`store(100, 199, p)` 使 `[100, 199]` 内每个索引都映射到 `p`；写入已有区间的一部分时，原区间被拆分。
 - **无锁读**：RCU 模式下，读线程不加锁，可以与写线程并发执行；被删除的节点在 RCU 宽限期结束后释放。
@@ -219,7 +219,7 @@ ctest --test-dir build --output-on-failure
 | --- | --- |
 | `maple_test` | 内核测试套件（`tools/testing/radix-tree/maple.c` 和 `lib/test_maple_tree.c`）：API 测试、用 `mt_validate()` 做的结构检查、43 组操作序列重放、多线程 RCU 读，以及分配失败注入（不可阻塞的分配默认失败，只有 `mt_set_non_kernel()` 给出的次数可以成功，用来覆盖重试路径）。该测试开启调试代码编译。任一检查失败或退出时仍有未释放的节点，测试即失败。 |
 | `api_test` | 只通过 `maple_tree.h` 使用库：基本操作、区间、迭代、空闲区间搜索、`mtree_dup()`、预分配、外部锁，以及 4 个 RCU 读线程与 1 个写线程并发。内存泄漏由 LeakSanitizer 检查。 |
-| `stress_test` | 以实际发布的配置使用库，覆盖 `MT_FLAGS_USE_RCU` 与 `MT_FLAGS_ALLOC_RANGE` 的全部 4 种组合：构建并销毁 29 种规模（100 至 19700 个条目）、2 种索引间隔的树；每个随机种子执行 20000 次随机的写入、插入、删除和空闲区间分配，结果与一个数组模型逐项对比；期间开关 RCU 模式，并有 2 个读线程并发读取。用未修复的代码运行时，该测试能复现上游的两个缺陷。 |
+| `stress_test` | 以实际发布的配置使用库，覆盖 `MT_FLAGS_USE_RCU` 与 `MT_FLAGS_ALLOC_RANGE` 的全部 4 种组合：构建并销毁 29 种规模（100 至 19700 个条目）、2 种索引间隔的树；每个随机种子执行 20000 次随机的写入、插入、删除和空闲区间分配，结果与一个数组模型逐项对比；期间开关 RCU 模式，并有 2 个读线程并发读取。用 v7.3 的代码运行时，该测试能复现上游在 v7.3 之后修复的两个节点释放缺陷。 |
 
 `maple_test` 每次运行约 1.1 亿至 1.4 亿项检查。数量在每次运行之间会变化，原因是 RCU 读线程在写线程结束前循环执行检查。测试机器是多人共用的，开启 sanitizer 时整个 `ctest` 的用时在约 30 秒到 110 秒之间变化，原因未查明。
 
@@ -238,7 +238,7 @@ ctest --test-dir build --output-on-failure
 | 路径 | 行数 | 内容 | 上游来源 |
 | --- | --- | --- | --- |
 | `maple_tree.h` | 约 990 | 数据结构、API、内联函数 | `include/linux/maple_tree.h` |
-| `maple_tree.c` | 约 7310 | 实现。开头是只在本文件内可见的内核辅助宏和节点分配器，其余部分除两处修复外与内核相同 | `lib/maple_tree.c` |
+| `maple_tree.c` | 约 7330 | 实现。开头是只在本文件内可见的内核辅助宏和节点分配器，其余部分与内核相同 | `lib/maple_tree.c` |
 | `tests/maple.c` | 约 3760 | 内核的用户态测试，包含 `../maple_tree.c` 以调用内部函数 | `tools/testing/radix-tree/maple.c` |
 | `tests/maple_vma_traces.h` | 约 32780 | 43 组操作序列，由 `check_erase2_sets()` 重放（上游注释：取自 KVM 场景下出错的树修改） | 从 `tools/testing/radix-tree/maple.c` 中移出 |
 | `tests/test_maple_tree.c` | 约 3990 | 内核的 API 测试，被 `tests/maple.c` 包含 | `lib/test_maple_tree.c` |
@@ -254,27 +254,34 @@ ctest --test-dir build --output-on-failure
 
 ## 上游版本
 
-基于 Linux **v7.3**（commit `c03c1a14507dfaf8b856c2608f9ac216021fc222`）。相对内核源码的改动：
+基于 Linux **v7.3**（commit `c03c1a14507dfaf8b856c2608f9ac216021fc222`），并加入上游在 v7.3 之后合入的 maple tree 修复及其测试（见下文）。相对内核源码的改动：
 
 - `maple_tree.c`：删除 `EXPORT_SYMBOL`、tracepoint 和 lockdep 代码；`kmem_cache` 和 slab sheaf 接口改为同一文件内的分配器；`kfree()` 和 `kfree_rcu()` 改为节点释放函数和 `call_rcu()`。
 - `maple_tree.h`：spinlock 改为 `pthread_mutex_t`；内核头文件改为 C 标准库头文件和 `<urcu.h>`；在本文件内定义 `gfp_t` 和值条目函数；增加版本宏和 `extern "C"`；为了让 C++ 能编译，`mtree_dup()` 的参数 `new` 改名，`MA_STATE()` 的初始化顺序改为与字段声明顺序一致。
 - 测试：删除内核模块相关的宏，`rw_semaphore` 改为 `pthread_rwlock_t`，操作序列数组移到 `tests/maple_vma_traces.h`。
 
-**上游未修复的缺陷**：Linux v7.3 和 7.4-rc7（2026-12-16）中有两个缺陷。两者都在"通过 `call_rcu()` 释放被移除子树的节点"的代码里，都只发生在设置了 `MT_FLAGS_USE_RCU`、没有设置 `MT_FLAGS_ALLOC_RANGE` 的树上。用未修改的 v7.3 源码编译内核自带的用户态测试工具，两个缺陷都能复现。
+**v7.3 之后的上游修复**：截至 7.4-rc7（2026-12-16），上游在 v7.3 之后对 `lib/maple_tree.c` 有两个提交。两者都原样应用，随它们新增的两个测试移植到了 `tests/test_maple_tree.c`。除上面列出的用户态改动外，`maple_tree.c` 与上游 master 相同。
+
+| 提交 | 修复内容 | 上游新增的测试 |
+| --- | --- | --- |
+| `baed735a956f` "maple_tree: fix maple_range_64 crashes in RCU mode" | 通过 `call_rcu()` 释放被移除子树的节点时的两个缺陷（见下表） | `check_range64_in_rcu()`（`0fd271230891`） |
+| `e8a71f284ba7` "maple_tree: fix rcu reader NULL dereference after the tree is emptied" | RCU 读线程从已失效的节点重新开始遍历时，如果树在此期间被清空，或只剩索引 0 处的一个条目，会访问空指针 | `check_restart_no_node()`（`d46ba9f99dba`） |
+
+`baed735a956f` 修复的缺陷只发生在设置了 `MT_FLAGS_USE_RCU`、没有设置 `MT_FLAGS_ALLOC_RANGE` 的树上。上游提交说明指出，编写该修复时，内核中没有创建这种树的使用者：所有使用 RCU 模式的地方都同时设置了 `MT_FLAGS_ALLOC_RANGE`，这种树的内部节点把元数据存放在槽位数组之外。
 
 | 函数 | 缺陷 | 后果 |
 | --- | --- | --- |
 | `mt_destroy_walk()` | 子树根节点的槽位已被改写为不带类型位的节点指针之后，才清除它的元数据。节点满时，最后一个子节点指针的低 2 字节被清零。 | RCU 回调释放错误的地址，表现为无效释放、重复释放或堆损坏。 |
 | `mt_free_walk()` | 把最后一个子节点之后的任何非空槽位都当成子节点。有 15 个子节点的节点在第 16 个槽位存放元数据。 | RCU 回调把元数据当作节点指针访问。 |
 
-在未修复的 v7.3 代码上测量，两个缺陷同时存在：
+在 v7.3 的代码上测量，两个缺陷同时存在：
 
 | 负载 | 崩溃次数 |
 | --- | --- |
 | 构建 400 种规模的树后销毁 | 400 次中 313 次 |
 | 20000 次随机写入，40 个随机种子 | 40 次中 17 次，期间没有调用销毁函数 |
 
-修复后，所有标志组合下都没有崩溃。修复方法见 [CHANGELOG.md](CHANGELOG.md)。
+应用修复后，所有标志组合下都没有崩溃。
 
 升级到新的内核版本时，对两个内核版本之间的 `lib/maple_tree.c`、`include/linux/maple_tree.h`、`lib/test_maple_tree.c`、`tools/testing/radix-tree/maple.c` 生成 diff，再手工合并。实现部分的代码大多与内核相同，因此大部分补丁可以直接应用。
 

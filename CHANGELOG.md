@@ -7,7 +7,8 @@ the shared library's SONAME carries the major and minor version.
 ## 0.1.0 (unreleased)
 
 First release of the userspace port, based on Linux v7.3
-(commit `c03c1a14507dfaf8b856c2608f9ac216021fc222`).
+(commit `c03c1a14507dfaf8b856c2608f9ac216021fc222`) plus the upstream maple
+tree fixes merged after v7.3.
 
 ### Added
 
@@ -21,23 +22,23 @@ First release of the userspace port, based on Linux v7.3
 - `extern "C"` guards: the header can be included from C++.
 - Version macros `MAPLE_TREE_VERSION_*` and `MAPLE_TREE_LINUX_VERSION`.
 
-### Fixed (not fixed upstream as of Linux 7.4-rc7)
+### Fixed
 
-Both defects corrupt memory when nodes of a tree in RCU mode are freed through
-`call_rcu()`. Trees without `MT_FLAGS_USE_RCU` free nodes directly, and trees
-with `MT_FLAGS_ALLOC_RANGE` keep their metadata outside the slot array, so
-neither kind is affected. Both defects reproduce with the kernel's own
-userspace test harness built from unmodified v7.3 sources.
+Upstream fixes merged after v7.3, applied unchanged, with the tests added
+alongside them:
 
-- `mt_destroy_walk()` called `mt_clear_meta()` on the root of a dead subtree
-  after `mte_dead_leaves()` had replaced its encoded slots with plain node
-  pointers. For a full `maple_range_64` node, `mt_clear_meta()` then read
-  the last child pointer as metadata and cleared its low two bytes; the RCU
-  callback later freed the resulting address (invalid free, double free or
-  heap corruption). Metadata is now cleared only when the node has fewer
-  children than slots.
-- `mt_free_walk()` treated any non-NULL slot after the last child as a
-  further child. A `maple_range_64` node with 15 children keeps its
-  metadata in the 16th slot, so the walk dereferenced the metadata value
-  as a node pointer. The walk now stops at `slot_len`, the number of
-  children recorded by the destroy walk.
+- `baed735a956f` "maple_tree: fix maple_range_64 crashes in RCU mode"
+  (test: `0fd271230891`). In trees with `MT_FLAGS_USE_RCU` and without
+  `MT_FLAGS_ALLOC_RANGE`, freeing the nodes of a removed subtree through
+  `call_rcu()` corrupted memory: `mt_destroy_walk()` cleared the low bytes of
+  the last child pointer of a full node, and `mt_free_walk()` followed the
+  metadata in the last slot as a child pointer.
+- `e8a71f284ba7` "maple_tree: fix rcu reader NULL dereference after the tree
+  is emptied" (test: `d46ba9f99dba`). An RCU reader that restarted from a
+  dead node dereferenced NULL if the tree had been emptied or held a single
+  entry at index 0.
+
+An earlier commit in this repository (`00d62aa`) fixed the two defects of
+`baed735a956f` with its own changes and described them as unfixed upstream.
+That description was wrong; the own changes are replaced by the upstream
+commit.

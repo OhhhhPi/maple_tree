@@ -5,8 +5,9 @@
 A userspace port of the Linux kernel **maple tree**: an RCU-safe B-tree that
 maps ranges of `unsigned long` indices to pointers. The port tracks
 **Linux v7.3**, consists of one header and one source file, and ships the
-kernel's complete maple tree test-suite. It also fixes two memory-corruption
-defects in freeing nodes of RCU-mode trees that are still present upstream
+kernel's complete maple tree test-suite. It includes the two maple tree
+fixes merged upstream after v7.3: memory corruption when nodes of an RCU-mode
+tree are freed, and a NULL dereference in RCU readers when the tree is emptied
 (see [Upstream tracking](#upstream-tracking)).
 
 - **Range map.** `store(100, 199, p)` maps every index in `[100, 199]` to `p`;
@@ -272,7 +273,7 @@ ctest --test-dir build --output-on-failure
 | --- | --- |
 | `maple_test` | The kernel test-suite (`tools/testing/radix-tree/maple.c` and `lib/test_maple_tree.c`): API tests, structural checks with `mt_validate()`, replay of 43 recorded operation sequences, multithreaded RCU readers, and allocation-failure injection (non-blocking allocations fail unless a budget is granted with `mt_set_non_kernel()`, exercising the retry paths). It is built with the debug code enabled. It fails on any failed check and on any node still allocated at exit. |
 | `api_test` | The library used only through `maple_tree.h`: basic operations, ranges, iteration, gap search, `mtree_dup()`, preallocation, an external lock, and 4 RCU readers running against 1 writer. Leaks are checked by LeakSanitizer. |
-| `stress_test` | The library in its shipped configuration, for all four combinations of `MT_FLAGS_USE_RCU` and `MT_FLAGS_ALLOC_RANGE`. It builds and destroys trees of 29 sizes (100 to 19700 entries) at 2 index strides. It also runs 20000 random stores, inserts, erases and gap allocations per seed, compares them with an array model, and switches RCU mode on and off with 2 concurrent readers. It reproduces both fixed upstream defects when run against the unfixed code. |
+| `stress_test` | The library in its shipped configuration, for all four combinations of `MT_FLAGS_USE_RCU` and `MT_FLAGS_ALLOC_RANGE`. It builds and destroys trees of 29 sizes (100 to 19700 entries) at 2 index strides. It also runs 20000 random stores, inserts, erases and gap allocations per seed, compares them with an array model, and switches RCU mode on and off with 2 concurrent readers. Run against the v7.3 code, it reproduces both node-freeing defects fixed upstream after v7.3. |
 
 `maple_test` runs between roughly 110 and 140 million checks. The number
 varies between runs because RCU reader threads keep checking until the writer
@@ -298,7 +299,7 @@ no others. All of them are on parameters that kernel function signatures keep.
 | Path | Lines | Contents | Upstream source |
 | --- | --- | --- | --- |
 | `maple_tree.h` | ~990 | Data structures, API, inline helpers | `include/linux/maple_tree.h` |
-| `maple_tree.c` | ~7310 | Implementation. Starts with file-private kernel helpers and the node allocator; the rest matches the kernel apart from the two fixes | `lib/maple_tree.c` |
+| `maple_tree.c` | ~7330 | Implementation. Starts with file-private kernel helpers and the node allocator; the rest matches the kernel | `lib/maple_tree.c` |
 | `tests/maple.c` | ~3760 | Kernel userspace tests; includes `../maple_tree.c` to reach internal functions | `tools/testing/radix-tree/maple.c` |
 | `tests/maple_vma_traces.h` | ~32780 | 43 operation sequences replayed by `check_erase2_sets()` (upstream: "pulled from KVM tree modifications which failed") | moved out of `tools/testing/radix-tree/maple.c` |
 | `tests/test_maple_tree.c` | ~3990 | Kernel API tests, included by `tests/maple.c` | `lib/test_maple_tree.c` |
@@ -320,8 +321,9 @@ the shared library's SONAME is `libmaple_tree.so.<major>.<minor>`, and
 
 ## Upstream tracking
 
-Based on Linux **v7.3** (commit `c03c1a14507dfaf8b856c2608f9ac216021fc222`).
-Changes relative to the kernel sources:
+Based on Linux **v7.3** (commit `c03c1a14507dfaf8b856c2608f9ac216021fc222`),
+plus the upstream maple tree fixes merged after v7.3 and their tests (see
+below). Changes relative to the kernel sources:
 
 - `maple_tree.c`: `EXPORT_SYMBOL`, tracepoints and lockdep code removed;
   `kmem_cache` and the slab sheaf API replaced by an allocator in the same
@@ -335,26 +337,35 @@ Changes relative to the kernel sources:
 - Tests: kernel module macros removed, `rw_semaphore` replaced by
   `pthread_rwlock_t`, the trace arrays moved to `tests/maple_vma_traces.h`.
 
-**Fixes not in upstream.** Upstream Linux v7.3 and 7.4-rc7 (2026-12-16)
-contain two defects. Both are in the code that frees the nodes of a removed
-subtree through `call_rcu()`, and both occur only in trees with
-`MT_FLAGS_USE_RCU` and without `MT_FLAGS_ALLOC_RANGE`. Both reproduce with the
-kernel's own userspace test harness built from unmodified v7.3 sources.
+**Upstream fixes after v7.3.** As of 7.4-rc7 (2026-12-16), upstream has two
+commits to `lib/maple_tree.c` after v7.3. Both are applied unchanged, and the
+two tests added with them are ported to `tests/test_maple_tree.c`. Apart from
+the userspace changes listed above, `maple_tree.c` matches upstream master.
+
+| Commit | Fix | Test added upstream |
+| --- | --- | --- |
+| `baed735a956f` "maple_tree: fix maple_range_64 crashes in RCU mode" | Two defects in freeing the nodes of a removed subtree through `call_rcu()` (table below) | `check_range64_in_rcu()` (`0fd271230891`) |
+| `e8a71f284ba7` "maple_tree: fix rcu reader NULL dereference after the tree is emptied" | An RCU reader that restarts from a dead node dereferences NULL if the tree has meanwhile been emptied or holds a single entry at index 0 | `check_restart_no_node()` (`d46ba9f99dba`) |
+
+The defects fixed by `baed735a956f` occur only in trees with
+`MT_FLAGS_USE_RCU` and without `MT_FLAGS_ALLOC_RANGE`. The commit message
+states that, when the fix was written, no in-tree kernel user created such a
+tree: all of them also set `MT_FLAGS_ALLOC_RANGE`, whose internal nodes keep
+metadata outside the slot array.
 
 | Function | Defect | Effect |
 | --- | --- | --- |
 | `mt_destroy_walk()` | Clears the metadata of the subtree root after its slots were converted to plain node pointers. On a full node this clears the low two bytes of the last child pointer. | The RCU callback frees a wrong address: invalid free, double free or heap corruption. |
 | `mt_free_walk()` | Treats any non-NULL slot after the last child as a child. A node with 15 children keeps its metadata in the 16th slot. | The RCU callback dereferences the metadata value as a node pointer. |
 
-Measured on the unfixed v7.3 code, both defects together:
+Measured on the v7.3 code, both defects together:
 
 | Workload | Runs that crashed |
 | --- | --- |
 | Building trees of 400 sizes and destroying them | 313 of 400 |
 | 20000 random writes, 40 seeds | 17 of 40, without any destroy call |
 
-With the fixes, every flag combination ran without crashes. The fixes are
-described in [CHANGELOG.md](CHANGELOG.md).
+With the fix, every flag combination runs without crashes.
 
 To move to a newer kernel, take the diff of `lib/maple_tree.c`,
 `include/linux/maple_tree.h`, `lib/test_maple_tree.c` and
