@@ -287,8 +287,8 @@ Verified configurations:
 - static and shared libraries, and installation consumed through
   `find_package` (C++) and pkg-config (C).
 
-`.github/workflows/ci.yml` defines the same configurations for GitHub Actions
-on Ubuntu 24.04. It has not run on GitHub yet; its commands were run locally.
+`.github/workflows/ci.yml` runs the same configurations on GitHub Actions
+(Ubuntu 24.04) for every push and pull request.
 
 With `-Wall -Wextra`, the library reports 7 `-Wunused-parameter` warnings and
 no others. All of them are on parameters that kernel function signatures keep.

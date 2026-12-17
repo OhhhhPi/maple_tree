@@ -23,7 +23,7 @@ jobs:
     env:
       CC: ${{ matrix.cc }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y liburcu-dev cmake
       # AddressSanitizer needs fewer random mmap bits than Ubuntu 24.04 uses.
@@ -40,7 +40,7 @@ jobs:
     name: install, shared library, C++ consumer
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install dependencies
         run: sudo apt-get update && sudo apt-get install -y liburcu-dev cmake g++ pkg-config
       - name: Build and install

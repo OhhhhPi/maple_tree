@@ -229,7 +229,7 @@ ctest --test-dir build --output-on-failure
 - 系统 liburcu 和自动下载的 liburcu；
 - 静态库和动态库；安装后通过 `find_package`（C++）和 pkg-config（C）使用。
 
-`.github/workflows/ci.yml` 为 GitHub Actions 定义了同样的配置，运行环境是 Ubuntu 24.04。它还没有在 GitHub 上运行过，其中的命令已在本地执行。
+`.github/workflows/ci.yml` 在每次推送和每个 pull request 时，在 GitHub Actions（Ubuntu 24.04）上运行同样的配置。
 
 库本身在 `-Wall -Wextra` 下有 7 个 `-Wunused-parameter` 警告，没有其他警告。这 7 个都来自内核函数签名中保留的参数。
 
