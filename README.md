@@ -316,8 +316,9 @@ from.
 
 While the major version is 0, a minor release may change the API or ABI:
 the shared library's SONAME is `libmaple_tree.so.<major>.<minor>`, and
-`find_package(maple_tree 0.1)` accepts only 0.1.x. Changes are listed in
-[CHANGELOG.md](CHANGELOG.md).
+`find_package(maple_tree 0.1)` accepts only 0.1.x. Each release is tagged
+`v<major>.<minor>.<patch>` and published on the GitHub releases page. Changes
+are listed in [CHANGELOG.md](CHANGELOG.md).
 
 ## Upstream tracking
 

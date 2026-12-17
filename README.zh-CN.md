@@ -250,7 +250,7 @@ ctest --test-dir build --output-on-failure
 
 库的版本号在 `maple_tree.h` 中定义（`MAPLE_TREE_VERSION_MAJOR`、`_MINOR`、`_PATCH`、`_STRING`），CMake 从这里读取。`MAPLE_TREE_LINUX_VERSION` 记录代码来自哪个内核版本。
 
-主版本号为 0 期间，每个次版本都可能改变 API 或 ABI。因此动态库的 SONAME 是 `libmaple_tree.so.<主版本>.<次版本>`，`find_package(maple_tree 0.1)` 只接受 0.1.x。变更记录见 [CHANGELOG.md](CHANGELOG.md)。
+主版本号为 0 期间，每个次版本都可能改变 API 或 ABI。因此动态库的 SONAME 是 `libmaple_tree.so.<主版本>.<次版本>`，`find_package(maple_tree 0.1)` 只接受 0.1.x。每个版本都打上 `v<主版本>.<次版本>.<修订号>` 形式的 tag，并在 GitHub 的 Releases 页面发布。变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 上游版本
 

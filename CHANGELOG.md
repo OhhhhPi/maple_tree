@@ -4,7 +4,7 @@ The library version is defined in `maple_tree.h` (`MAPLE_TREE_VERSION_*`).
 While the major version is 0, a minor release may change the API or ABI;
 the shared library's SONAME carries the major and minor version.
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-17)
 
 First release of the userspace port, based on Linux v7.3
 (commit `c03c1a14507dfaf8b856c2608f9ac216021fc222`) plus the upstream maple
