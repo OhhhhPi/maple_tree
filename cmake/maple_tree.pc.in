@@ -1,0 +1,11 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: maple_tree
+Description: Userspace port of the Linux kernel maple tree (Linux @MAPLE_TREE_LINUX_VERSION@)
+Version: @PROJECT_VERSION@
+Requires: liburcu
+Libs: -L${libdir} -lmaple_tree
+Libs.private: -lpthread
+Cflags: -I${includedir}

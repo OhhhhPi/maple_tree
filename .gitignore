@@ -1,4 +1,3 @@
-build
+build/
+.cache/
 .clang-format
-.cache
-maple_tree
